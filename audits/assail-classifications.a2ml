@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-<!-- project = "patallm-gallery" -->
-<assail-classifications>
+<assail-classifications
+  project="patallm-gallery">
   <finding>
     <rule>HardcodedSecret</rule>
     <file>claude-integrations/mozilla-extension/src/core/storage.js</file>
