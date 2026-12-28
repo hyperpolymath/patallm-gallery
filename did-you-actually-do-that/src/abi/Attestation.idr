@@ -14,7 +14,7 @@
 |||   - VerifiedAttestation: Bundle of all proofs (quantity-0 erased)
 |||
 ||| All proofs are erased at runtime (quantity 0) — zero overhead.
-||| No `believe_me`, `assert_total`, or `assert_smaller` anywhere.
+||| No unchecked cast and no totality assertion is used anywhere.
 |||
 ||| SPDX-License-Identifier: MPL-2.0
 
