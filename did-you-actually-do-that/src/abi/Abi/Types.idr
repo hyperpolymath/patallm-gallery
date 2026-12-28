@@ -1,48 +1,53 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
+||| SPDX-License-Identifier: MPL-2.0
 ||| DYADT ABI Type Definitions
 |||
 ||| This module defines the Application Binary Interface (ABI) for
 ||| did-you-actually-do-that (DYADT) — the verification framework that
 ||| catches when LLMs claim work they haven't done.
 |||
-||| All type definitions include formal proofs of correctness.
-|||
-||| SPDX-License-Identifier: MPL-2.0
+||| Its Zig side is src/main.zig of the FFI directory. `Result`, `Verdict` and
+||| `VoteDecision` carry the same integer codes as the Zig enums of those names.
 |||
 ||| @see https://idris2.readthedocs.io for Idris2 documentation
 
-module DYADT.ABI.Types
+module Abi.Types
 
 import Data.Bits
 import Data.So
 import Data.Vect
+import Decidable.Equality
 
 %default total
 
 --------------------------------------------------------------------------------
--- Platform Detection
+-- Platform Model
 --------------------------------------------------------------------------------
 
-||| Supported platforms for this ABI
+||| Target platforms for the FFI bridge
 public export
-data Platform = Linux | Windows | MacOS | BSD | WASM
+data Platform = Linux | MacOS | Windows | WASM | RISCV
 
-||| Compile-time platform detection
-||| This will be set during compilation based on target
+||| Pointer size in bits per platform
+public export
+ptrSize : Platform -> Nat
+ptrSize Linux = 64
+ptrSize MacOS = 64
+ptrSize Windows = 64
+ptrSize WASM = 32
+ptrSize RISCV = 64
+
+||| The platform assumed by this model. It is fixed to Linux, not detected.
 public export
 thisPlatform : Platform
-thisPlatform =
-  %runElab do
-    -- Platform detection logic
-    pure Linux  -- Default, override with compiler flags
+thisPlatform = Linux
 
 --------------------------------------------------------------------------------
 -- Core Result Type
 --------------------------------------------------------------------------------
 
-||| Result codes for FFI operations
-||| Use C-compatible integers for cross-language compatibility
+||| Result codes for FFI operations. The Zig side is `Result = enum(c_int)`.
 public export
 data Result : Type where
   ||| Operation succeeded
@@ -60,47 +65,111 @@ data Result : Type where
   ||| SLM ensemble timeout
   EnsembleTimeout : Result
 
-||| Convert Result to C integer
+||| The C integer each constructor crosses the seam as
 public export
-resultToInt : Result -> Bits32
-resultToInt Ok = 0
-resultToInt Error = 1
-resultToInt InvalidParam = 2
-resultToInt OutOfMemory = 3
-resultToInt NullPointer = 4
-resultToInt VerificationFailed = 5
-resultToInt EnsembleTimeout = 6
+resultCode : Result -> Bits32
+resultCode Ok = 0
+resultCode Error = 1
+resultCode InvalidParam = 2
+resultCode OutOfMemory = 3
+resultCode NullPointer = 4
+resultCode VerificationFailed = 5
+resultCode EnsembleTimeout = 6
 
-||| Convert C integer to Result
+||| Decode a C integer from the seam. Anything outside the table is Nothing.
 public export
-resultFromInt : Bits32 -> Maybe Result
-resultFromInt 0 = Just Ok
-resultFromInt 1 = Just Error
-resultFromInt 2 = Just InvalidParam
-resultFromInt 3 = Just OutOfMemory
-resultFromInt 4 = Just NullPointer
-resultFromInt 5 = Just VerificationFailed
-resultFromInt 6 = Just EnsembleTimeout
-resultFromInt _ = Nothing
+fromCode : Bits32 -> Maybe Result
+fromCode 0 = Just Ok
+fromCode 1 = Just Error
+fromCode 2 = Just InvalidParam
+fromCode 3 = Just OutOfMemory
+fromCode 4 = Just NullPointer
+fromCode 5 = Just VerificationFailed
+fromCode 6 = Just EnsembleTimeout
+fromCode _ = Nothing
 
-||| Results are decidably equal
+||| The code table round-trips: decoding what we encode gives back the
+||| constructor.
+export
+fromCodeResultCode : (r : Result) -> fromCode (resultCode r) = Just r
+fromCodeResultCode Ok = Refl
+fromCodeResultCode Error = Refl
+fromCodeResultCode InvalidParam = Refl
+fromCodeResultCode OutOfMemory = Refl
+fromCodeResultCode NullPointer = Refl
+fromCodeResultCode VerificationFailed = Refl
+fromCodeResultCode EnsembleTimeout = Refl
+
+||| `Just` is injective (local, so the proof below needs no extra import).
+justInjective : {0 x, y : a} -> Just x = Just y -> x = y
+justInjective Refl = Refl
+
+||| No two constructors share a code. Derived from the round trip alone.
+export
+resultCodeInjective : (a, b : Result) -> resultCode a = resultCode b -> a = b
+resultCodeInjective a b prf =
+  justInjective (trans (sym (fromCodeResultCode a))
+                       (trans (cong fromCode prf) (fromCodeResultCode b)))
+
+||| Results are decidably equal (one clause per pair)
 public export
 DecEq Result where
   decEq Ok Ok = Yes Refl
+  decEq Ok Error = No (\case Refl impossible)
+  decEq Ok InvalidParam = No (\case Refl impossible)
+  decEq Ok OutOfMemory = No (\case Refl impossible)
+  decEq Ok NullPointer = No (\case Refl impossible)
+  decEq Ok VerificationFailed = No (\case Refl impossible)
+  decEq Ok EnsembleTimeout = No (\case Refl impossible)
+  decEq Error Ok = No (\case Refl impossible)
   decEq Error Error = Yes Refl
+  decEq Error InvalidParam = No (\case Refl impossible)
+  decEq Error OutOfMemory = No (\case Refl impossible)
+  decEq Error NullPointer = No (\case Refl impossible)
+  decEq Error VerificationFailed = No (\case Refl impossible)
+  decEq Error EnsembleTimeout = No (\case Refl impossible)
+  decEq InvalidParam Ok = No (\case Refl impossible)
+  decEq InvalidParam Error = No (\case Refl impossible)
   decEq InvalidParam InvalidParam = Yes Refl
+  decEq InvalidParam OutOfMemory = No (\case Refl impossible)
+  decEq InvalidParam NullPointer = No (\case Refl impossible)
+  decEq InvalidParam VerificationFailed = No (\case Refl impossible)
+  decEq InvalidParam EnsembleTimeout = No (\case Refl impossible)
+  decEq OutOfMemory Ok = No (\case Refl impossible)
+  decEq OutOfMemory Error = No (\case Refl impossible)
+  decEq OutOfMemory InvalidParam = No (\case Refl impossible)
   decEq OutOfMemory OutOfMemory = Yes Refl
+  decEq OutOfMemory NullPointer = No (\case Refl impossible)
+  decEq OutOfMemory VerificationFailed = No (\case Refl impossible)
+  decEq OutOfMemory EnsembleTimeout = No (\case Refl impossible)
+  decEq NullPointer Ok = No (\case Refl impossible)
+  decEq NullPointer Error = No (\case Refl impossible)
+  decEq NullPointer InvalidParam = No (\case Refl impossible)
+  decEq NullPointer OutOfMemory = No (\case Refl impossible)
   decEq NullPointer NullPointer = Yes Refl
+  decEq NullPointer VerificationFailed = No (\case Refl impossible)
+  decEq NullPointer EnsembleTimeout = No (\case Refl impossible)
+  decEq VerificationFailed Ok = No (\case Refl impossible)
+  decEq VerificationFailed Error = No (\case Refl impossible)
+  decEq VerificationFailed InvalidParam = No (\case Refl impossible)
+  decEq VerificationFailed OutOfMemory = No (\case Refl impossible)
+  decEq VerificationFailed NullPointer = No (\case Refl impossible)
   decEq VerificationFailed VerificationFailed = Yes Refl
+  decEq VerificationFailed EnsembleTimeout = No (\case Refl impossible)
+  decEq EnsembleTimeout Ok = No (\case Refl impossible)
+  decEq EnsembleTimeout Error = No (\case Refl impossible)
+  decEq EnsembleTimeout InvalidParam = No (\case Refl impossible)
+  decEq EnsembleTimeout OutOfMemory = No (\case Refl impossible)
+  decEq EnsembleTimeout NullPointer = No (\case Refl impossible)
+  decEq EnsembleTimeout VerificationFailed = No (\case Refl impossible)
   decEq EnsembleTimeout EnsembleTimeout = Yes Refl
-  decEq _ _ = No absurd
 
 --------------------------------------------------------------------------------
 -- Verification Domain Types
 --------------------------------------------------------------------------------
 
 ||| Verification verdicts
-||| Maps to Rust Verdict enum and Elixir verdict atoms
+||| Same codes as the Zig `Verdict` enum
 public export
 data Verdict : Type where
   ||| Evidence confirms the claim
@@ -129,17 +198,28 @@ verdictFromInt 2 = Just Inconclusive
 verdictFromInt 3 = Just Unverifiable
 verdictFromInt _ = Nothing
 
-||| Verdicts are decidably equal
+||| Verdicts are decidably equal (one clause per pair)
 public export
 DecEq Verdict where
   decEq Confirmed Confirmed = Yes Refl
+  decEq Confirmed Refuted = No (\case Refl impossible)
+  decEq Confirmed Inconclusive = No (\case Refl impossible)
+  decEq Confirmed Unverifiable = No (\case Refl impossible)
+  decEq Refuted Confirmed = No (\case Refl impossible)
   decEq Refuted Refuted = Yes Refl
+  decEq Refuted Inconclusive = No (\case Refl impossible)
+  decEq Refuted Unverifiable = No (\case Refl impossible)
+  decEq Inconclusive Confirmed = No (\case Refl impossible)
+  decEq Inconclusive Refuted = No (\case Refl impossible)
   decEq Inconclusive Inconclusive = Yes Refl
+  decEq Inconclusive Unverifiable = No (\case Refl impossible)
+  decEq Unverifiable Confirmed = No (\case Refl impossible)
+  decEq Unverifiable Refuted = No (\case Refl impossible)
+  decEq Unverifiable Inconclusive = No (\case Refl impossible)
   decEq Unverifiable Unverifiable = Yes Refl
-  decEq _ _ = No absurd
 
 ||| SLM vote decisions
-||| Maps to Rust VoteDecision enum
+||| Same codes as the Zig `VoteDecision` enum
 public export
 data VoteDecision : Type where
   ||| Work appears genuinely completed
@@ -180,7 +260,7 @@ data ViolationCategory : Type where
   TestNotActuallyRun : ViolationCategory
   ScopeSilentlyReduced : ViolationCategory
 
-||| Convert ViolationCategory to C integer (1-indexed per Rust enum)
+||| Convert ViolationCategory to C integer (1-indexed, as the Zig enum)
 public export
 violationToInt : ViolationCategory -> Bits32
 violationToInt IncompleteImplementation = 1
@@ -232,100 +312,42 @@ layerToInt PatternLearning = 11
 -- Opaque Handles
 --------------------------------------------------------------------------------
 
-||| Opaque handle type for FFI
-||| Prevents direct construction, enforces creation through safe API
+||| Opaque handle for library resources
+||| Invariant: Handle pointer must be non-null
 public export
-data Handle : Type where
-  MkHandle : (ptr : Bits64) -> {auto 0 nonNull : So (ptr /= 0)} -> Handle
+record Handle where
+  constructor MkHandle
+  ptr : Bits64
+  0 prf : So (ptr /= 0)
 
-||| Safely create a handle from a pointer value
 ||| Returns Nothing if pointer is null
 public export
 createHandle : Bits64 -> Maybe Handle
 createHandle 0 = Nothing
-createHandle ptr = Just (MkHandle ptr)
-
-||| Extract pointer value from handle
-public export
-handlePtr : Handle -> Bits64
-handlePtr (MkHandle ptr) = ptr
+createHandle ptr = case decSo (ptr /= 0) of
+  Yes p => Just (MkHandle ptr p)
+  No _ => Nothing
 
 --------------------------------------------------------------------------------
--- Platform-Specific Types
+-- C-Types Mapping
 --------------------------------------------------------------------------------
 
-||| C int size varies by platform
+||| Tagged types for C-FFI boundary
 public export
-CInt : Platform -> Type
-CInt Linux = Bits32
-CInt Windows = Bits32
-CInt MacOS = Bits32
-CInt BSD = Bits32
-CInt WASM = Bits32
+data CType = CInt | CUInt | CLong | CULong | CPtrType
 
-||| C size_t varies by platform
+||| Pointer type for platform. Simplified: 64 bits for every platform.
 public export
-CSize : Platform -> Type
-CSize Linux = Bits64
-CSize Windows = Bits64
-CSize MacOS = Bits64
-CSize BSD = Bits64
-CSize WASM = Bits32
-
-||| C pointer size varies by platform
-public export
-ptrSize : Platform -> Nat
-ptrSize Linux = 64
-ptrSize Windows = 64
-ptrSize MacOS = 64
-ptrSize BSD = 64
-ptrSize WASM = 32
-
-||| Pointer type for platform
-public export
-CPtr : Platform -> Type -> Type
-CPtr p _ = Bits (ptrSize p)
-
---------------------------------------------------------------------------------
--- Memory Layout Proofs
---------------------------------------------------------------------------------
-
-||| Proof that a type has a specific size
-public export
-data HasSize : Type -> Nat -> Type where
-  SizeProof : {0 t : Type} -> {n : Nat} -> HasSize t n
-
-||| Proof that a type has a specific alignment
-public export
-data HasAlignment : Type -> Nat -> Type where
-  AlignProof : {0 t : Type} -> {n : Nat} -> HasAlignment t n
-
-||| Size of C types (platform-specific)
-public export
-cSizeOf : (p : Platform) -> (t : Type) -> Nat
-cSizeOf p (CInt _) = 4
-cSizeOf p (CSize _) = if ptrSize p == 64 then 8 else 4
-cSizeOf p Bits32 = 4
-cSizeOf p Bits64 = 8
-cSizeOf p Double = 8
-cSizeOf p _ = ptrSize p `div` 8
-
-||| Alignment of C types (platform-specific)
-public export
-cAlignOf : (p : Platform) -> (t : Type) -> Nat
-cAlignOf p (CInt _) = 4
-cAlignOf p (CSize _) = if ptrSize p == 64 then 8 else 4
-cAlignOf p Bits32 = 4
-cAlignOf p Bits64 = 8
-cAlignOf p Double = 8
-cAlignOf p _ = ptrSize p `div` 8
+CPtr : Platform -> CType -> Type
+CPtr p _ = Bits64
 
 --------------------------------------------------------------------------------
 -- DYADT C-Compatible Structs
 --------------------------------------------------------------------------------
 
 ||| LayerResult: result from a single verification layer
-||| C layout: { layer: u32, verdict: u32, confidence: f64, padding: [4]u8 }
+||| C layout: { layer: u32, verdict: u32, confidence: f64 }, 16 bytes
+||| (see Abi.Layout.layerResultLayout)
 public export
 record LayerResultFFI where
   constructor MkLayerResultFFI
@@ -333,19 +355,10 @@ record LayerResultFFI where
   verdict : Bits32      -- Verdict as u32
   confidence : Double   -- 0.0 to 1.0
 
-||| Prove LayerResultFFI has correct size: 4 + 4 + 8 = 16 bytes
-public export
-layerResultSize : (p : Platform) -> HasSize LayerResultFFI 16
-layerResultSize p = SizeProof
-
-||| Prove LayerResultFFI has 8-byte alignment (due to Double)
-public export
-layerResultAlign : (p : Platform) -> HasAlignment LayerResultFFI 8
-layerResultAlign p = AlignProof
-
 ||| EnsembleResultFFI: aggregated result from SLM ensemble
 ||| C layout: { approve_weight: f64, reject_weight: f64, abstain_count: u32,
-|||             suggested_verdict: u32, vote_count: u32, padding: [4]u8 }
+|||             suggested_verdict: u32, vote_count: u32, padding: [4]u8 },
+||| 32 bytes (see Abi.Layout.ensembleResultLayout)
 public export
 record EnsembleResultFFI where
   constructor MkEnsembleResultFFI
@@ -355,18 +368,9 @@ record EnsembleResultFFI where
   suggestedVerdict : Bits32  -- Verdict as u32
   voteCount : Bits32         -- Number of votes cast
 
-||| Prove EnsembleResultFFI has correct size: 8 + 8 + 4 + 4 + 4 + 4(pad) = 32 bytes
-public export
-ensembleResultSize : (p : Platform) -> HasSize EnsembleResultFFI 32
-ensembleResultSize p = SizeProof
-
-||| Prove EnsembleResultFFI has 8-byte alignment (due to Double)
-public export
-ensembleResultAlign : (p : Platform) -> HasAlignment EnsembleResultFFI 8
-ensembleResultAlign p = AlignProof
-
 ||| VoteFFI: a single SLM vote
-||| C layout: { decision: u32, confidence: f64, weight: f64, padding: [4]u8 }
+||| C layout: { decision: u32, padding: [4]u8, confidence: f64, weight: f64 },
+||| 24 bytes (see Abi.Layout.voteLayout)
 public export
 record VoteFFI where
   constructor MkVoteFFI
@@ -374,35 +378,24 @@ record VoteFFI where
   confidence : Double    -- 0.0 to 1.0
   weight : Double        -- Vote weight (1.0 normal, 1.5 rejection)
 
-||| Prove VoteFFI has correct size: 4 + 4(pad) + 8 + 8 = 24 bytes
-public export
-voteFfiSize : (p : Platform) -> HasSize VoteFFI 24
-voteFfiSize p = SizeProof
-
-||| Prove VoteFFI has 8-byte alignment (due to Double)
-public export
-voteFfiAlign : (p : Platform) -> HasAlignment VoteFFI 8
-voteFfiAlign p = AlignProof
-
 --------------------------------------------------------------------------------
--- Verification
+-- Summaries
 --------------------------------------------------------------------------------
 
-||| Compile-time verification of ABI properties
+||| Printed summaries of the struct sizes. These actions only print text; the
+||| layout statements are in Abi.Layout.
 namespace Verify
 
-  ||| Verify all DYADT struct sizes are correct
+  ||| Print the DYADT struct sizes
   export
   verifySizes : IO ()
   verifySizes = do
     putStrLn "LayerResultFFI: 16 bytes, 8-byte aligned"
     putStrLn "EnsembleResultFFI: 32 bytes, 8-byte aligned"
     putStrLn "VoteFFI: 24 bytes, 8-byte aligned"
-    putStrLn "ABI sizes verified"
 
-  ||| Verify all DYADT struct alignments are correct
+  ||| Print the DYADT struct alignment
   export
   verifyAlignments : IO ()
   verifyAlignments = do
     putStrLn "All structs use 8-byte alignment (Double fields)"
-    putStrLn "ABI alignments verified"

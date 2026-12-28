@@ -2,10 +2,10 @@
 // Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 // DYADT FFI Implementation
 //
-// This module implements the C-compatible FFI declared in src/abi/Foreign.idr
+// This module implements the C-compatible FFI declared in src/abi/Abi/Foreign.idr
 // for the did-you-actually-do-that verification engine.
 //
-// All types and layouts must match the Idris2 ABI definitions in src/abi/Types.idr.
+// All types and layouts must match the Idris2 ABI definitions in src/abi/Abi/Types.idr.
 //
 
 const std = @import("std");
@@ -28,7 +28,7 @@ fn clearError() void {
 }
 
 //==============================================================================
-// Core Types (must match src/abi/Types.idr)
+// Core Types (must match src/abi/Abi/Types.idr)
 //==============================================================================
 
 /// Result codes (must match Idris2 Result type)

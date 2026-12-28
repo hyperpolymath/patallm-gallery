@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: MPL-2.0
+-- Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
+-- SPDX-License-Identifier: MPL-2.0
+-- Idris2 package for the ABI modules in Abi/ (Abi.Types, Abi.Layout and
+-- Abi.Foreign) and for the project's own Attestation module beside them.
+--
+-- Typecheck from this directory:  idris2 --typecheck abi.ipkg
+
+package abi
+
+brief = "DYADT ABI seam: result codes, domain codes, an opaque handle and struct layouts"
+
+sourcedir = "."
+
+depends = base
+
+modules = Abi.Types
+        , Abi.Layout
+        , Abi.Foreign
+        , Attestation
