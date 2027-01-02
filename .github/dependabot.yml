@@ -69,6 +69,7 @@ updates:
       gomod:
         patterns:
           - "*"
+  # composer (PHP)
   - package-ecosystem: "composer"
     directory: "/"
     schedule:
