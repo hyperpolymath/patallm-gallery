@@ -62,26 +62,11 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
 
-  # nuget (C#/.NET)
     # Batch this ecosystem into a single PR. Ungrouped, Dependabot
     # opens one PR per dependency, and each PR re-fires every
     # workflow in the repo.
     groups:
       gomod:
-        patterns:
-          - "*"
-  - package-ecosystem: "nuget"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-
-  # composer (PHP)
-    # Batch this ecosystem into a single PR. Ungrouped, Dependabot
-    # opens one PR per dependency, and each PR re-fires every
-    # workflow in the repo.
-    groups:
-      nuget:
         patterns:
           - "*"
   - package-ecosystem: "composer"
